@@ -97,7 +97,7 @@ function resolveActiveSide(dieTerm) {
   if (!game.user) return "none";
   if (!getSetting(SETTINGS.ENABLED)) return "none";
 
-  if (dieTerm.faces !== 20 || dieTerm.denomination !== "d") return "none";
+  if (dieTerm.faces !== 20 || dieTerm.constructor?.DENOMINATION !== "d") return "none";
   if (getSetting(SETTINGS.COMBAT_ONLY) && !game.combat?.started) return "none";
 
   const side = resolveDieSide(dieTerm);
@@ -162,7 +162,7 @@ function wrappedRollEvaluate(wrapped, ...args) {
 
   if (side) {
     for (const die of this.dice ?? []) {
-      if (die.faces === 20 && die.denomination === "d") {
+      if (die.faces === 20 && die.constructor?.DENOMINATION === "d") {
         die[SHIFT_SIDE] = side;
       }
     }
