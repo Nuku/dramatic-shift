@@ -97,7 +97,7 @@ function resolveActiveSide(dieTerm) {
   if (!game.user) return "none";
   if (!getSetting(SETTINGS.ENABLED)) return "none";
 
-  if (dieTerm.faces !== 20 || dieTerm.constructor?.DENOMINATION !== "d") return "none";
+  if (dieTerm.faces !== 20) return "none";
   if (getSetting(SETTINGS.COMBAT_ONLY) && !game.combat?.started) return "none";
 
   const side = resolveDieSide(dieTerm);
@@ -162,7 +162,7 @@ function wrappedRollEvaluate(wrapped, ...args) {
 
   if (side) {
     for (const die of this.dice ?? []) {
-      if (die.faces === 20 && die.constructor?.DENOMINATION === "d") {
+      if (die.faces === 20) {
         die[SHIFT_SIDE] = side;
       }
     }
@@ -172,13 +172,21 @@ function wrappedRollEvaluate(wrapped, ...args) {
 }
 
 /**
- * Async wrapper around `DiceTerm.prototype._roll` / `Die.prototype._roll`.
- * In Foundry v14, `_roll` invokes `#invokeFulfillmentHandler` directly rather than `randomFace()`.
+ * Async wrapper around `DiceTerm.prototype.roll`.
+ * Intercepts both standard `Die` and custom RNG subclasses (e.g., `pcgdie`) that override `_roll`.
  */
-async function wrappedDieRoll(wrapped, options = {}) {
+async function wrappedDiceTermRoll(wrapped, options = {}) {
+  const rollResult = await wrapped.call(this, options);
+  if (!rollResult || typeof rollResult.result !== "number" || !Number.isFinite(rollResult.result)) {
+    return rollResult;
+  }
+  if (options?.minimize || options?.maximize) {
+    return rollResult;
+  }
+
   const side = resolveActiveSide(this);
   if (side === "none" || isInteractiveFulfillment(this)) {
-    return wrapped.call(this, options);
+    return rollResult;
   }
 
   const state = getCurrentShiftState();
@@ -186,22 +194,21 @@ async function wrappedDieRoll(wrapped, options = {}) {
   const probability = side === "monster" ? state.monster.probability : state.player.probability;
 
   if (!(probability > 0)) {
-    return wrapped.call(this, options);
+    return rollResult;
   }
 
-  const first = await wrapped.call(this, options);
-  if (typeof first !== "number" || !Number.isFinite(first)) {
-    return first;
-  }
-
+  const first = rollResult.result;
   let result = first;
   let changed = false;
 
   if (CONFIG.Dice.randomUniform() < probability) {
-    const second = await wrapped.call(this, options);
+    const second = await this._roll(options);
     if (typeof second === "number" && Number.isFinite(second)) {
       result = direction === "down" ? Math.min(first, second) : Math.max(first, second);
       changed = result !== first;
+      if (changed) {
+        rollResult.result = result;
+      }
     }
   }
 
@@ -223,7 +230,7 @@ async function wrappedDieRoll(wrapped, options = {}) {
     );
   }
 
-  return result;
+  return rollResult;
 }
 
 /**
@@ -255,15 +262,12 @@ function installWrappers() {
     wrappedRollEvaluate
   );
 
-  const dieOwnsRoll = Object.hasOwn(foundry.dice?.terms?.Die?.prototype ?? {}, "_roll");
-  const rollTarget = dieOwnsRoll
-    ? "foundry.dice.terms.Die.prototype._roll"
-    : "foundry.dice.terms.DiceTerm.prototype._roll";
-  const rollProto = dieOwnsRoll
-    ? foundry.dice?.terms?.Die?.prototype
-    : foundry.dice?.terms?.DiceTerm?.prototype;
-
-  wrapMethod(rollTarget, rollProto, "_roll", wrappedDieRoll);
+  wrapMethod(
+    "foundry.dice.terms.DiceTerm.prototype.roll",
+    foundry.dice?.terms?.DiceTerm?.prototype,
+    "roll",
+    wrappedDiceTermRoll
+  );
 }
 
 Hooks.once("init", () => {
