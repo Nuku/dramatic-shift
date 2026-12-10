@@ -1,0 +1,42 @@
+{
+  "DRAMATIC_SHIFT": {
+    "Settings": {
+      "Enabled": {
+        "Name": "Enable Dramatic Shift",
+        "Hint": "Master toggle for subtly weighting d20 rolls as the party's combined HP percentage drops."
+      },
+      "CombatOnly": {
+        "Name": "Active Combat Only",
+        "Hint": "Only apply roll weighting while a combat encounter has started."
+      },
+      "PlayerEnabled": {
+        "Name": "Weight Player Rolls Upward",
+        "Hint": "Subtly nudge player character d20 rolls higher as party HP drops."
+      },
+      "MaxStrength": {
+        "Name": "Player Maximum Strength",
+        "Hint": "Probability of hidden advantage on player d20 rolls at 0% party HP. Default 0.70 gives up to ~+2.33 average shift."
+      },
+      "MonsterEnabled": {
+        "Name": "Weight Monster Rolls Downward",
+        "Hint": "Subtly nudge monster and hazard d20 rolls lower as party HP drops."
+      },
+      "MonsterMaxStrength": {
+        "Name": "Monster Maximum Strength",
+        "Hint": "Probability of hidden disadvantage on monster d20 rolls at 0% party HP. Default 0.70 gives up to ~-2.33 average shift."
+      },
+      "CurveExponent": {
+        "Name": "Curve Steepness",
+        "Hint": "Controls how quickly weighting ramps up as HP drops. Higher values stay subtler at high HP and kick in harder at low HP."
+      },
+      "ActivationThreshold": {
+        "Name": "Activation Threshold",
+        "Hint": "Party HP ratio below which weighting begins (1.0 = smooth ramp starting below 100% HP; 0.75 = only below 75% HP)."
+      },
+      "DebugLogging": {
+        "Name": "Debug Logging",
+        "Hint": "Log roll weighting details to the browser console. Keep disabled during play to preserve secrecy."
+      }
+    }
+  }
+}
