@@ -9,6 +9,7 @@ export const SETTINGS = Object.freeze({
   MONSTER_MAX_STRENGTH: "monsterMaxStrength",
   CURVE_EXPONENT: "curveExponent",
   ACTIVATION_THRESHOLD: "activationThreshold",
+  SHOW_GM_BADGE: "showGmBadge",
   DEBUG_LOGGING: "debugLogging"
 });
 
@@ -21,5 +22,6 @@ export const DEFAULTS = Object.freeze({
   [SETTINGS.MONSTER_MAX_STRENGTH]: 0.7,
   [SETTINGS.CURVE_EXPONENT]: 1.5,
   [SETTINGS.ACTIVATION_THRESHOLD]: 1.0,
+  [SETTINGS.SHOW_GM_BADGE]: true,
   [SETTINGS.DEBUG_LOGGING]: false
 });

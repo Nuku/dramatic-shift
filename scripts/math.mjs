@@ -87,6 +87,63 @@ export function computeShiftProbability(hpRatio, options = {}) {
 
 /**
  * Draw a d20 face using `drawFace()`, silently taking the higher ("up") or lower ("down")
+ * of two draws with probability `probability`, returning full details for GM-only tracking.
+ *
+ * @param {() => number} drawFace - Function returning a single uniform d20 face (1-20)
+ * @param {() => number} randomUniform - Function returning a uniform float in [0, 1)
+ * @param {number} probability - Hidden advantage/disadvantage probability in [0, 1]
+ * @param {"up" | "down"} [direction="up"] - Shift direction ("up" = players, "down" = monsters)
+ * @returns {{
+ *   result: number,
+ *   triggered: boolean,
+ *   changed: boolean,
+ *   first: number,
+ *   second: number | null,
+ *   direction: "up" | "down",
+ *   probability: number
+ * }}
+ */
+export function rollWeightedD20Detailed(drawFace, randomUniform, probability, direction = "up") {
+  const first = drawFace();
+  if (!(probability > 0)) {
+    return {
+      result: first,
+      triggered: false,
+      changed: false,
+      first,
+      second: null,
+      direction,
+      probability: 0
+    };
+  }
+
+  if (randomUniform() < probability) {
+    const second = drawFace();
+    const result = direction === "down" ? Math.min(first, second) : Math.max(first, second);
+    return {
+      result,
+      triggered: true,
+      changed: result !== first,
+      first,
+      second,
+      direction,
+      probability
+    };
+  }
+
+  return {
+    result: first,
+    triggered: false,
+    changed: false,
+    first,
+    second: null,
+    direction,
+    probability
+  };
+}
+
+/**
+ * Draw a d20 face using `drawFace()`, silently taking the higher ("up") or lower ("down")
  * of two draws with probability `probability`.
  *
  * @param {() => number} drawFace - Function returning a single uniform d20 face (1-20)
@@ -96,15 +153,7 @@ export function computeShiftProbability(hpRatio, options = {}) {
  * @returns {number}
  */
 export function rollWeightedD20(drawFace, randomUniform, probability, direction = "up") {
-  const first = drawFace();
-  if (!(probability > 0)) return first;
-
-  if (randomUniform() < probability) {
-    const second = drawFace();
-    return direction === "down" ? Math.min(first, second) : Math.max(first, second);
-  }
-
-  return first;
+  return rollWeightedD20Detailed(drawFace, randomUniform, probability, direction).result;
 }
 
 /**

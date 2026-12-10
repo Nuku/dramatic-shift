@@ -5,7 +5,8 @@ import {
   classifyActorSide,
   computeShiftProbability,
   expectedD20Value,
-  rollWeightedD20
+  rollWeightedD20,
+  rollWeightedD20Detailed
 } from "../scripts/math.mjs";
 
 function makeActor(type, value, max, alliance = undefined) {
@@ -145,4 +146,39 @@ test("classifyActorSide separates PCs, monsters/hazards, and party allies", () =
   assert.equal(classifyActorSide(makeActor("npc", 30, 30, "party")), "none");
   assert.equal(classifyActorSide(makeActor("familiar", 10, 10, "party")), "none");
   assert.equal(classifyActorSide(null), "none");
+});
+
+test("rollWeightedD20Detailed reports changed=true only when the second draw alters the face", () => {
+  // Player upward tilt that improves the roll (4 -> 17)
+  let i = 0;
+  const upChanged = rollWeightedD20Detailed(() => [4, 17][i++], () => 0.1, 0.5, "up");
+  assert.deepEqual(upChanged, {
+    result: 17,
+    triggered: true,
+    changed: true,
+    first: 4,
+    second: 17,
+    direction: "up",
+    probability: 0.5
+  });
+
+  // Player upward tilt that triggered but did not change the outcome (15 vs 8 -> 15)
+  i = 0;
+  const upSame = rollWeightedD20Detailed(() => [15, 8][i++], () => 0.1, 0.5, "up");
+  assert.equal(upSame.result, 15);
+  assert.equal(upSame.triggered, true);
+  assert.equal(upSame.changed, false);
+
+  // Monster downward tilt that lowers the roll (18 -> 6)
+  i = 0;
+  const downChanged = rollWeightedD20Detailed(() => [18, 6][i++], () => 0.1, 0.5, "down");
+  assert.deepEqual(downChanged, {
+    result: 6,
+    triggered: true,
+    changed: true,
+    first: 18,
+    second: 6,
+    direction: "down",
+    probability: 0.5
+  });
 });

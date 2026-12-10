@@ -1,10 +1,11 @@
 import { MODULE_ID, SETTINGS } from "./constants.mjs";
+import { registerGmBadgeHooks, SHIFT_EVENTS } from "./gm-badge.mjs";
 import {
   calculatePartyHealth,
   classifyActorSide,
   computeShiftProbability,
   expectedD20Value,
-  rollWeightedD20
+  rollWeightedD20Detailed
 } from "./math.mjs";
 import { getSetting, registerSettings } from "./settings.mjs";
 
@@ -121,19 +122,22 @@ function getCurrentShiftState() {
 
 /**
  * Wrapper around `foundry.dice.Roll.prototype._evaluate` to tag d20 terms
- * with their rolling actor's side ("player", "monster", or "none") via a private Symbol.
- * This ensures GM secret checks for PCs and allied NPC rolls are classified accurately.
+ * with their rolling actor's side ("player", "monster", or "none") and a private
+ * events array for GM-only chat badge tracking.
  */
 function wrappedRollEvaluate(wrapped, ...args) {
   const actor = extractActorFromRoll(this);
-  if (actor) {
-    const side = classifyActorSide(actor);
-    for (const die of this.dice ?? []) {
-      if (die.faces === 20 && die.denomination === "d") {
-        die[SHIFT_SIDE] = side;
-      }
+  const side = actor ? classifyActorSide(actor) : null;
+  const events = [];
+  this[SHIFT_EVENTS] = events;
+
+  for (const die of this.dice ?? []) {
+    if (die.faces === 20 && die.denomination === "d") {
+      if (side) die[SHIFT_SIDE] = side;
+      die[SHIFT_EVENTS] = events;
     }
   }
+
   return wrapped.apply(this, args);
 }
 
@@ -156,16 +160,32 @@ function wrappedRandomFace(wrapped, ...args) {
   }
 
   const drawFace = () => wrapped.apply(this, args);
-  const result = rollWeightedD20(drawFace, CONFIG.Dice.randomUniform, probability, direction);
+  const detail = rollWeightedD20Detailed(
+    drawFace,
+    CONFIG.Dice.randomUniform,
+    probability,
+    direction
+  );
+
+  if (detail.changed && Array.isArray(this[SHIFT_EVENTS])) {
+    this[SHIFT_EVENTS].push({
+      side,
+      direction,
+      first: detail.first,
+      result: detail.result,
+      hpRatio: state.health?.ratio ?? null,
+      probability
+    });
+  }
 
   if (getSetting(SETTINGS.DEBUG_LOGGING)) {
     const pct = state.health ? `${(state.health.ratio * 100).toFixed(1)}%` : "n/a";
     console.debug(
-      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | p=${probability.toFixed(3)} | result=${result}`
+      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | p=${probability.toFixed(3)} | result=${detail.result}${detail.changed ? ` (from ${detail.first})` : ""}`
     );
   }
 
-  return result;
+  return detail.result;
 }
 
 /**
@@ -212,6 +232,7 @@ Hooks.once("ready", () => {
   if (!SUPPORTED_SYSTEMS.has(game.system?.id)) return;
 
   installWrappers();
+  registerGmBadgeHooks();
 
   const mod = game.modules.get(MODULE_ID);
   if (mod) {

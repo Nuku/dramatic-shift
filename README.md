@@ -25,6 +25,7 @@ A Foundry VTT v14 module for **PF2e** and **SF2e** that places a hidden hand on 
 
 - **Party health scope:** Reads `game.actors.party.members` and sums `hp.value / hp.max` strictly across `character` actors (ignoring familiars, animal companions, NPCs, or ungrouped PC actors outside the active party).
 - **Hidden weighting:** Wraps `foundry.dice.terms.Die.prototype.randomFace` and `foundry.dice.Roll.prototype._evaluate` (using `libWrapper` if installed) during started combats. No extra modifiers appear in chat cards, Dice Configuration stays untouched, and 3D dice (e.g., Dice So Nice) naturally land on the weighted face.
+- **GM-only chat card badges:** Whenever a PC or monster `d20` result is actually changed by the shift, a subtle badge (e.g., `PC 4 → 17` or `NPC 18 → 6`, with party HP% and shift chance on hover) appears **only on the GM's screen**. Nothing is written to public `ChatMessage` flags, so players never see it in chat or in document data.
 - **Smart actor classification:** Uses PF2e/SF2e actor type and `alliance` so:
   - Party PCs (including GM-rolled secret checks for PCs) are nudged **upward**.
   - Hostile NPCs and hazards (and unattributed GM `d20` rolls) are nudged **downward**.
@@ -52,6 +53,7 @@ All settings are `world`-scoped (GM-only):
 - **Monster Maximum Strength** (`0.70`) — Hidden disadvantage probability for monsters at 0% party HP (`0.0` to `1.0`).
 - **Curve Steepness** (`1.5`) — Higher values stay subtler at high HP and ramp harder at low HP.
 - **Activation Threshold** (`1.0`) — Party HP ratio below which weighting begins.
+- **Show GM-Only Tilt Badge on Chat Cards** (`true`) — Show the subtle GM-only shift indicator on chat cards when a roll changes.
 - **Debug Logging** (`false`) — Console logging for testing (keep off during play).
 
 ## Testing

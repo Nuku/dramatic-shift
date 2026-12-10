@@ -77,6 +77,15 @@ export function registerSettings() {
     default: DEFAULTS[SETTINGS.ACTIVATION_THRESHOLD]
   });
 
+  game.settings.register(MODULE_ID, SETTINGS.SHOW_GM_BADGE, {
+    name: "DRAMATIC_SHIFT.Settings.ShowGmBadge.Name",
+    hint: "DRAMATIC_SHIFT.Settings.ShowGmBadge.Hint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: DEFAULTS[SETTINGS.SHOW_GM_BADGE]
+  });
+
   game.settings.register(MODULE_ID, SETTINGS.DEBUG_LOGGING, {
     name: "DRAMATIC_SHIFT.Settings.DebugLogging.Name",
     hint: "DRAMATIC_SHIFT.Settings.DebugLogging.Hint",

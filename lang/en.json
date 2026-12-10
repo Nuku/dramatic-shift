@@ -33,6 +33,10 @@
         "Name": "Activation Threshold",
         "Hint": "Party HP ratio below which weighting begins (1.0 = smooth ramp starting below 100% HP; 0.75 = only below 75% HP)."
       },
+      "ShowGmBadge": {
+        "Name": "Show GM-Only Tilt Badge on Chat Cards",
+        "Hint": "Display a subtle GM-only indicator on chat cards whenever a player or monster d20 result was shifted. Never visible to players."
+      },
       "DebugLogging": {
         "Name": "Debug Logging",
         "Hint": "Log roll weighting details to the browser console. Keep disabled during play to preserve secrecy."
