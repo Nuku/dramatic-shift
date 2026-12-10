@@ -4,6 +4,23 @@
 
 A Foundry VTT v14 module for **PF2e** and **SF2e** that places a hidden hand on the scales: as the active party's combined PC health drops during combat, player `d20` rolls are subtly weighted upward and monster `d20` rolls are subtly weighted downward.
 
+## Installation
+
+**Requirements:** Foundry VTT **v14** with the **Pathfinder 2e (`pf2e`)** or **Starfinder 2e (`sf2e`)** game system.
+
+### Manifest URL (Recommended)
+1. Open Foundry VTT and go to **Add-on Modules** → **Install Module**.
+2. Paste this URL into the **Manifest URL** field at the bottom:
+   ```text
+   https://github.com/Nuku/dramatic-shift/releases/latest/download/module.json
+   ```
+3. Click **Install**, then enable **Dramatic Shift** inside your PF2e/SF2e world under **Game Settings → Manage Modules**.
+
+### Manual Installation
+1. Download `module.zip` from the [latest GitHub Release](https://github.com/Nuku/dramatic-shift/releases/latest).
+2. Extract it into your Foundry data folder at `Data/modules/dramatic-shift/` (so `module.json` sits directly inside `dramatic-shift/`).
+3. Restart Foundry VTT and enable **Dramatic Shift** in your world's **Manage Modules** settings.
+
 ## How It Works
 
 - **Party health scope:** Reads `game.actors.party.members` and sums `hp.value / hp.max` strictly across `character` actors (ignoring familiars, animal companions, NPCs, or ungrouped PC actors outside the active party).
