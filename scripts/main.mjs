@@ -4,8 +4,7 @@ import {
   calculatePartyHealth,
   classifyActorSide,
   computeShiftProbability,
-  expectedD20Value,
-  rollWeightedD20Detailed
+  expectedD20Value
 } from "./math.mjs";
 import { getSetting, registerSettings } from "./settings.mjs";
 
@@ -54,6 +53,29 @@ function extractActorFromRoll(roll) {
   }
 
   return null;
+}
+
+/**
+ * Check whether this die term is configured to use an interactive fulfillment method
+ * (such as manual physical dice entry) so we don't prompt the user twice.
+ */
+function isInteractiveFulfillment(dieTerm) {
+  try {
+    const fulfillment = CONFIG.Dice?.fulfillment;
+    if (!fulfillment?.methods) return false;
+
+    const diceConfig = game.settings.get("core", "diceConfiguration") ?? {};
+    const denomKey = `d${dieTerm.faces}`;
+    const methodKey =
+      dieTerm.options?.fulfillment ??
+      diceConfig[denomKey] ??
+      fulfillment.defaultMethod ??
+      "mersenne";
+
+    return Boolean(fulfillment.methods[methodKey]?.interactive);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -150,13 +172,13 @@ function wrappedRollEvaluate(wrapped, ...args) {
 }
 
 /**
- * Wrapper around `foundry.dice.terms.Die.prototype.randomFace`.
- * Invoked only for digital dice rolls (skipped for minimize/maximize and manual/physical dice).
+ * Async wrapper around `DiceTerm.prototype._roll` / `Die.prototype._roll`.
+ * In Foundry v14, `_roll` invokes `#invokeFulfillmentHandler` directly rather than `randomFace()`.
  */
-function wrappedRandomFace(wrapped, ...args) {
+async function wrappedDieRoll(wrapped, options = {}) {
   const side = resolveActiveSide(this);
-  if (side === "none") {
-    return wrapped.apply(this, args);
+  if (side === "none" || isInteractiveFulfillment(this)) {
+    return wrapped.call(this, options);
   }
 
   const state = getCurrentShiftState();
@@ -164,23 +186,31 @@ function wrappedRandomFace(wrapped, ...args) {
   const probability = side === "monster" ? state.monster.probability : state.player.probability;
 
   if (!(probability > 0)) {
-    return wrapped.apply(this, args);
+    return wrapped.call(this, options);
   }
 
-  const drawFace = () => wrapped.apply(this, args);
-  const detail = rollWeightedD20Detailed(
-    drawFace,
-    CONFIG.Dice.randomUniform,
-    probability,
-    direction
-  );
+  const first = await wrapped.call(this, options);
+  if (typeof first !== "number" || !Number.isFinite(first)) {
+    return first;
+  }
 
-  if (detail.changed) {
+  let result = first;
+  let changed = false;
+
+  if (CONFIG.Dice.randomUniform() < probability) {
+    const second = await wrapped.call(this, options);
+    if (typeof second === "number" && Number.isFinite(second)) {
+      result = direction === "down" ? Math.min(first, second) : Math.max(first, second);
+      changed = result !== first;
+    }
+  }
+
+  if (changed) {
     recordLocalShift({
       side,
       direction,
-      first: detail.first,
-      result: detail.result,
+      first,
+      result,
       hpRatio: state.health?.ratio ?? null,
       probability
     });
@@ -188,12 +218,12 @@ function wrappedRandomFace(wrapped, ...args) {
 
   if (getSetting(SETTINGS.DEBUG_LOGGING)) {
     const pct = state.health ? `${(state.health.ratio * 100).toFixed(1)}%` : "n/a";
-    console.debug(
-      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | p=${probability.toFixed(3)} | result=${detail.result}${detail.changed ? ` (from ${detail.first})` : ""}`
+    console.log(
+      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | p=${probability.toFixed(3)} | result=${result}${changed ? ` (shifted from ${first})` : ""}`
     );
   }
 
-  return detail.result;
+  return result;
 }
 
 /**
@@ -224,12 +254,16 @@ function installWrappers() {
     "_evaluate",
     wrappedRollEvaluate
   );
-  wrapMethod(
-    "foundry.dice.terms.Die.prototype.randomFace",
-    foundry.dice?.terms?.Die?.prototype,
-    "randomFace",
-    wrappedRandomFace
-  );
+
+  const dieOwnsRoll = Object.hasOwn(foundry.dice?.terms?.Die?.prototype ?? {}, "_roll");
+  const rollTarget = dieOwnsRoll
+    ? "foundry.dice.terms.Die.prototype._roll"
+    : "foundry.dice.terms.DiceTerm.prototype._roll";
+  const rollProto = dieOwnsRoll
+    ? foundry.dice?.terms?.Die?.prototype
+    : foundry.dice?.terms?.DiceTerm?.prototype;
+
+  wrapMethod(rollTarget, rollProto, "_roll", wrappedDieRoll);
 }
 
 Hooks.once("init", () => {
