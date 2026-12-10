@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { consumeMatchingShifts, extractD20Results } from "../scripts/gm-badge.mjs";
 import {
   calculatePartyHealth,
   classifyActorSide,
@@ -181,4 +182,30 @@ test("rollWeightedD20Detailed reports changed=true only when the second draw alt
     direction: "down",
     probability: 0.5
   });
+});
+
+test("extractD20Results and consumeMatchingShifts correlate serialized rolls cleanly", () => {
+  const rolls = [
+    {
+      dice: [
+        { faces: 20, results: [{ result: 17 }] },
+        { faces: 6, results: [{ result: 4 }] }
+      ]
+    }
+  ];
+
+  const faces = extractD20Results(rolls);
+  assert.deepEqual(faces, [17]);
+
+  const now = 1_000_000;
+  const buffer = [
+    { side: "player", direction: "up", first: 5, result: 17, hpRatio: 0.24, probability: 0.46, ts: now - 500 },
+    { side: "monster", direction: "down", first: 19, result: 4, hpRatio: 0.24, probability: 0.46, ts: now - 200 }
+  ];
+
+  const matched = consumeMatchingShifts(faces, buffer, now);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].first, 5);
+  assert.equal(matched[0].result, 17);
+  assert.equal(buffer.length, 1);
 });

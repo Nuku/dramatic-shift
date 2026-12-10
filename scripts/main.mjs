@@ -1,5 +1,5 @@
 import { MODULE_ID, SETTINGS } from "./constants.mjs";
-import { registerGmBadgeHooks, SHIFT_EVENTS } from "./gm-badge.mjs";
+import { recordLocalShift, registerGmBadgeHooks } from "./gm-badge.mjs";
 import {
   calculatePartyHealth,
   classifyActorSide,
@@ -39,7 +39,17 @@ function extractActorFromRoll(roll) {
         return resolved;
       }
     } catch {
-      // Ignore unresolvable UUIDs and fall back to user role
+      // Ignore unresolvable UUIDs and fall back to token/user role
+    }
+  }
+
+  // Fallback for PF2e/SF2e CheckRoll where the Roll itself omits actor references:
+  // if the GM has a single token selected (e.g. rolling a PC or NPC from the canvas/HUD), use its actor.
+  const controlled = globalThis.canvas?.tokens?.controlled;
+  if (game.user?.isGM && Array.isArray(controlled) && controlled.length === 1) {
+    const tokenActor = controlled[0]?.actor;
+    if (tokenActor && typeof tokenActor === "object" && tokenActor.type) {
+      return tokenActor;
     }
   }
 
@@ -122,19 +132,17 @@ function getCurrentShiftState() {
 
 /**
  * Wrapper around `foundry.dice.Roll.prototype._evaluate` to tag d20 terms
- * with their rolling actor's side ("player", "monster", or "none") and a private
- * events array for GM-only chat badge tracking.
+ * with their rolling actor's side ("player", "monster", or "none").
  */
 function wrappedRollEvaluate(wrapped, ...args) {
   const actor = extractActorFromRoll(this);
   const side = actor ? classifyActorSide(actor) : null;
-  const events = [];
-  this[SHIFT_EVENTS] = events;
 
-  for (const die of this.dice ?? []) {
-    if (die.faces === 20 && die.denomination === "d") {
-      if (side) die[SHIFT_SIDE] = side;
-      die[SHIFT_EVENTS] = events;
+  if (side) {
+    for (const die of this.dice ?? []) {
+      if (die.faces === 20 && die.denomination === "d") {
+        die[SHIFT_SIDE] = side;
+      }
     }
   }
 
@@ -167,8 +175,8 @@ function wrappedRandomFace(wrapped, ...args) {
     direction
   );
 
-  if (detail.changed && Array.isArray(this[SHIFT_EVENTS])) {
-    this[SHIFT_EVENTS].push({
+  if (detail.changed) {
+    recordLocalShift({
       side,
       direction,
       first: detail.first,

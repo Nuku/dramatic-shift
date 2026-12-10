@@ -1,14 +1,12 @@
 import { MODULE_ID, SETTINGS } from "./constants.mjs";
 import { getSetting } from "./settings.mjs";
 
-export const SHIFT_EVENTS = Symbol("dramaticShiftEvents");
-
 const SOCKET_NAME = `module.${MODULE_ID}`;
 const MAX_STORED_MESSAGES = 200;
-const PENDING_TTL_MS = 10_000;
+const SHIFT_TTL_MS = 10_000;
 
-/** @type {Array<{ signature: string, events: Array<object>, ts: number }>} */
-const pendingOutbound = [];
+/** @type {Array<{ side: string, direction: string, first: number, result: number, hpRatio: number | null, probability: number, ts: number }>} */
+const recentLocalShifts = [];
 
 /** @type {Map<string, Array<object>>} */
 const gmTiltStore = new Map();
@@ -48,19 +46,85 @@ function saveGmStore() {
   }
 }
 
-function rollSignature(rolls) {
-  if (!Array.isArray(rolls) || rolls.length === 0) return "";
-  return rolls
-    .map((r) => `${r?.formula ?? ""}:${r?.total ?? ""}`)
-    .join("|");
-}
-
-function prunePending(now) {
-  for (let i = pendingOutbound.length - 1; i >= 0; i--) {
-    if (now - pendingOutbound[i].ts > PENDING_TTL_MS) {
-      pendingOutbound.splice(i, 1);
+function pruneRecentShifts(now) {
+  for (let i = recentLocalShifts.length - 1; i >= 0; i--) {
+    if (now - recentLocalShifts[i].ts > SHIFT_TTL_MS) {
+      recentLocalShifts.splice(i, 1);
     }
   }
+}
+
+/**
+ * Record a shifted d20 event produced on the local client.
+ * Stored in a short-lived local buffer so correlation survives `roll.toJSON()`
+ * serialization used by PF2e/SF2e when creating ChatMessages.
+ *
+ * @param {{ side: string, direction: string, first: number, result: number, hpRatio: number | null, probability: number }} event
+ */
+export function recordLocalShift(event) {
+  const now = Date.now();
+  pruneRecentShifts(now);
+  recentLocalShifts.push({ ...event, ts: now });
+}
+
+/**
+ * Extract all rolled d20 face results from a ChatMessage's rolls array.
+ * @param {Array<object> | undefined} rolls
+ * @returns {number[]}
+ */
+export function extractD20Results(rolls) {
+  const results = [];
+  if (!Array.isArray(rolls)) return results;
+
+  for (const roll of rolls) {
+    const dice = roll?.dice;
+    if (!Array.isArray(dice)) continue;
+    for (const die of dice) {
+      if (die?.faces !== 20) continue;
+      for (const r of die?.results ?? []) {
+        if (typeof r?.result === "number") {
+          results.push(r.result);
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Consume matching recent local shift events for a set of d20 face results.
+ * Exported for unit testing.
+ *
+ * @param {number[]} d20Results
+ * @param {Array<object>} buffer
+ * @param {number} [now]
+ * @returns {Array<object>}
+ */
+export function consumeMatchingShifts(d20Results, buffer = recentLocalShifts, now = Date.now()) {
+  for (let i = buffer.length - 1; i >= 0; i--) {
+    if (now - buffer[i].ts > SHIFT_TTL_MS) {
+      buffer.splice(i, 1);
+    }
+  }
+
+  const matched = [];
+  for (const face of d20Results) {
+    const idx = buffer.findIndex((entry) => entry.result === face);
+    if (idx !== -1) {
+      const [event] = buffer.splice(idx, 1);
+      matched.push({
+        side: event.side,
+        direction: event.direction,
+        first: event.first,
+        result: event.result,
+        hpRatio: event.hpRatio,
+        probability: event.probability
+      });
+    }
+  }
+
+  return matched;
 }
 
 /**
@@ -142,55 +206,25 @@ function recordGmTilt(messageId, events) {
  * Register hooks and GM-only socket listener for chat card tilt badges.
  */
 export function registerGmBadgeHooks() {
-  // Capture tilted roll events from the rolling client before the ChatMessage is sent.
-  // Nothing is written to the ChatMessage document or flags.
-  Hooks.on("preCreateChatMessage", (message) => {
-    const rolls = message?.rolls;
-    if (!Array.isArray(rolls) || rolls.length === 0) return;
-
-    const events = [];
-    for (const roll of rolls) {
-      const rollEvents = roll?.[SHIFT_EVENTS];
-      if (Array.isArray(rollEvents) && rollEvents.length > 0) {
-        events.push(...rollEvents);
-      }
-    }
-
-    if (events.length === 0) return;
-
-    const now = Date.now();
-    prunePending(now);
-    pendingOutbound.push({
-      signature: rollSignature(rolls),
-      events,
-      ts: now
-    });
-  });
-
-  // Once the ChatMessage has its assigned ID, deliver tilt events only to GM clients.
+  // Match newly created ChatMessages on the rolling client against recent shifted d20 faces.
+  // Nothing is ever written to the public ChatMessage document or flags.
   Hooks.on("createChatMessage", (message, _options, userId) => {
     if (userId !== game.user?.id) return;
-    if (pendingOutbound.length === 0) return;
+    if (recentLocalShifts.length === 0) return;
 
-    const now = Date.now();
-    prunePending(now);
+    const d20Results = extractD20Results(message?.rolls);
+    if (d20Results.length === 0) return;
 
-    const sig = rollSignature(message?.rolls);
-    let idx = pendingOutbound.findIndex((entry) => entry.signature === sig);
-    if (idx === -1) {
-      idx = pendingOutbound.findIndex((entry) => now - entry.ts <= 3_000);
-    }
-    if (idx === -1) return;
-
-    const [matched] = pendingOutbound.splice(idx, 1);
+    const matched = consumeMatchingShifts(d20Results);
+    if (matched.length === 0) return;
 
     if (game.user.isGM) {
-      recordGmTilt(message.id, matched.events);
+      recordGmTilt(message.id, matched);
     } else {
       game.socket?.emit(SOCKET_NAME, {
         type: "tilt",
         messageId: message.id,
-        events: matched.events
+        events: matched
       });
     }
   });
