@@ -30,16 +30,16 @@ A Foundry VTT v14 module for **PF2e** and **SF2e** that places a hidden hand on 
   - Party PCs (including GM-rolled secret checks for PCs) are nudged **upward**.
   - Hostile NPCs and hazards (and unattributed GM `d20` rolls) are nudged **downward**.
   - Party-allied NPCs and familiars are left **unweighted**.
-- **Subtle default curve:** With default settings (`maxStrength = 0.70`, `monsterMaxStrength = 0.70`, `curveExponent = 1.5`, `activationThreshold = 1.0`), each `d20` silently takes the higher (PCs) or lower (monsters) of two draws with probability `p = (1 - hpRatio)^1.5 * strength`:
+- **Continuous HP-scaled curve:** Every `d20` roll in combat is smoothly passed through a power curve `k = 1 + strength` where `strength = (1 - hpRatio)^1.5 * maxStrength` (default `maxStrength = 0.70`, `curveExponent = 1.5`, `activationThreshold = 1.0`). Rather than flipping a coin for advantage, every roll feels gentle, continuous pressure proportional to missing party HP (`u^(1/k)` upward for PCs; `1 - (1 - u)^(1/k)` downward for monsters):
 
-| Party HP% | Shift Chance | Player Avg. `d20` | Monster Avg. `d20` |
+| Party HP% | Curve Strength | Player Avg. `d20` | Monster Avg. `d20` |
 | --- | --- | --- | --- |
 | 100% | 0.0% | 10.50 (+0.00) | 10.50 (-0.00) |
-| 75% | 8.8% | 10.79 (+0.29) | 10.21 (-0.29) |
-| 50% | 24.7% | 11.32 (+0.82) | 9.68 (-0.82) |
-| 25% | 45.5% | 12.01 (+1.51) | 8.99 (-1.51) |
-| 10% | 59.8% | 12.49 (+1.99) | 8.51 (-1.99) |
-| 0% | 70.0% | 12.83 (+2.33) | 8.17 (-2.33) |
+| 75% | 8.8% | 10.90 (+0.40) | 10.10 (-0.40) |
+| 50% | 24.7% | 11.54 (+1.04) | 9.46 (-1.04) |
+| 25% | 45.5% | 12.24 (+1.74) | 8.76 (-1.74) |
+| 10% | 59.8% | 12.68 (+2.18) | 8.32 (-2.18) |
+| 0% | 70.0% | 12.97 (+2.47) | 8.03 (-2.47) |
 
 ## GM Settings
 

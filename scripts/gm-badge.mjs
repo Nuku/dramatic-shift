@@ -119,7 +119,7 @@ export function consumeMatchingShifts(d20Results, buffer = recentLocalShifts, no
         first: event.first,
         result: event.result,
         hpRatio: event.hpRatio,
-        probability: event.probability
+        strength: event.strength ?? event.probability
       });
     }
   }
@@ -142,15 +142,16 @@ function buildTiltBadgeElement(events) {
     typeof firstEvent?.hpRatio === "number"
       ? `${(firstEvent.hpRatio * 100).toFixed(0)}%`
       : "n/a";
-  const probText =
-    typeof firstEvent?.probability === "number"
-      ? `${(firstEvent.probability * 100).toFixed(0)}%`
+  const strengthVal = firstEvent?.strength ?? firstEvent?.probability;
+  const strengthText =
+    typeof strengthVal === "number"
+      ? `${(strengthVal * 100).toFixed(0)}%`
       : "n/a";
   const directionWord = primarySide === "monster" ? "down" : "up";
 
   const el = document.createElement("div");
   el.className = `dramatic-shift-badge ${primarySide === "monster" ? "is-monster" : "is-player"}`;
-  el.dataset.tooltip = `Dramatic Shift (GM only): Party HP ${hpText} | Shift chance ${probText} | Nudged ${directionWord}: ${shiftsText}`;
+  el.dataset.tooltip = `Dramatic Shift (GM only): Party HP ${hpText} | Strength ${strengthText} | Nudged ${directionWord}: ${shiftsText}`;
   el.title = el.dataset.tooltip;
 
   const icon = document.createElement("i");

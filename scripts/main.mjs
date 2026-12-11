@@ -3,8 +3,9 @@ import { recordLocalShift, registerGmBadgeHooks } from "./gm-badge.mjs";
 import {
   calculatePartyHealth,
   classifyActorSide,
-  computeShiftProbability,
-  expectedD20Value
+  computeShiftStrength,
+  expectedD20Value,
+  shiftD20Face
 } from "./math.mjs";
 import { getSetting, registerSettings } from "./settings.mjs";
 
@@ -57,7 +58,7 @@ function extractActorFromRoll(roll) {
 
 /**
  * Check whether this die term is configured to use an interactive fulfillment method
- * (such as manual physical dice entry) so we don't prompt the user twice.
+ * (such as manual physical dice entry) so physical rolls are never altered.
  */
 function isInteractiveFulfillment(dieTerm) {
   try {
@@ -108,15 +109,15 @@ function resolveActiveSide(dieTerm) {
 }
 
 /**
- * Compute the current shift probabilities for both players and monsters.
+ * Compute the current continuous shift strength and expected d20 values for both sides.
  */
 function getCurrentShiftState() {
   const health = getActivePartyHealth();
   if (!health) {
     return {
       health: null,
-      player: { probability: 0, expectedValue: expectedD20Value(0, "up") },
-      monster: { probability: 0, expectedValue: expectedD20Value(0, "down") }
+      player: { strength: 0, expectedValue: expectedD20Value(0, "up") },
+      monster: { strength: 0, expectedValue: expectedD20Value(0, "down") }
     };
   }
 
@@ -125,15 +126,15 @@ function getCurrentShiftState() {
     activationThreshold: getSetting(SETTINGS.ACTIVATION_THRESHOLD)
   };
 
-  const playerProb = getSetting(SETTINGS.PLAYER_ENABLED)
-    ? computeShiftProbability(health.ratio, {
+  const playerStrength = getSetting(SETTINGS.PLAYER_ENABLED)
+    ? computeShiftStrength(health.ratio, {
         ...shared,
         maxStrength: getSetting(SETTINGS.MAX_STRENGTH)
       })
     : 0;
 
-  const monsterProb = getSetting(SETTINGS.MONSTER_ENABLED)
-    ? computeShiftProbability(health.ratio, {
+  const monsterStrength = getSetting(SETTINGS.MONSTER_ENABLED)
+    ? computeShiftStrength(health.ratio, {
         ...shared,
         maxStrength: getSetting(SETTINGS.MONSTER_MAX_STRENGTH)
       })
@@ -142,12 +143,12 @@ function getCurrentShiftState() {
   return {
     health,
     player: {
-      probability: playerProb,
-      expectedValue: expectedD20Value(playerProb, "up")
+      strength: playerStrength,
+      expectedValue: expectedD20Value(playerStrength, "up")
     },
     monster: {
-      probability: monsterProb,
-      expectedValue: expectedD20Value(monsterProb, "down")
+      strength: monsterStrength,
+      expectedValue: expectedD20Value(monsterStrength, "down")
     }
   };
 }
@@ -173,7 +174,8 @@ function wrappedRollEvaluate(wrapped, ...args) {
 
 /**
  * Async wrapper around `DiceTerm.prototype.roll`.
- * Intercepts both standard `Die` and custom RNG subclasses (e.g., `pcgdie`) that override `_roll`.
+ * Applies the continuous HP-scaled power curve to every digital d20 roll
+ * (supporting both standard `Die` and custom RNG subclasses like `pcgdie`).
  */
 async function wrappedDiceTermRoll(wrapped, options = {}) {
   const rollResult = await wrapped.call(this, options);
@@ -191,42 +193,35 @@ async function wrappedDiceTermRoll(wrapped, options = {}) {
 
   const state = getCurrentShiftState();
   const direction = side === "monster" ? "down" : "up";
-  const probability = side === "monster" ? state.monster.probability : state.player.probability;
+  const strength = side === "monster" ? state.monster.strength : state.player.strength;
 
-  if (!(probability > 0)) {
+  if (!(strength > 0)) {
     return rollResult;
   }
 
-  const first = rollResult.result;
-  let result = first;
-  let changed = false;
+  const detail = shiftD20Face(
+    rollResult.result,
+    CONFIG.Dice.randomUniform,
+    strength,
+    direction
+  );
 
-  if (CONFIG.Dice.randomUniform() < probability) {
-    const second = await this._roll(options);
-    if (typeof second === "number" && Number.isFinite(second)) {
-      result = direction === "down" ? Math.min(first, second) : Math.max(first, second);
-      changed = result !== first;
-      if (changed) {
-        rollResult.result = result;
-      }
-    }
-  }
-
-  if (changed) {
+  if (detail.changed) {
+    rollResult.result = detail.result;
     recordLocalShift({
       side,
       direction,
-      first,
-      result,
+      first: detail.first,
+      result: detail.result,
       hpRatio: state.health?.ratio ?? null,
-      probability
+      strength
     });
   }
 
   if (getSetting(SETTINGS.DEBUG_LOGGING)) {
     const pct = state.health ? `${(state.health.ratio * 100).toFixed(1)}%` : "n/a";
     console.log(
-      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | p=${probability.toFixed(3)} | result=${result}${changed ? ` (shifted from ${first})` : ""}`
+      `[${MODULE_ID}] side=${side} (${direction}) | Party HP: ${pct} | strength=${(strength * 100).toFixed(1)}% | result=${detail.result}${detail.changed ? ` (shifted from ${detail.first})` : ""}`
     );
   }
 

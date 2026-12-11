@@ -15,7 +15,7 @@
       },
       "MaxStrength": {
         "Name": "Player Maximum Strength",
-        "Hint": "Probability of hidden advantage on player d20 rolls at 0% party HP. Default 0.70 gives up to ~+2.33 average shift."
+        "Hint": "Maximum continuous upward curve strength on player d20 rolls at 0% party HP (0.70 ≈ +2.59 avg shift; 1.00 = advantage-equivalent +3.33 avg)."
       },
       "MonsterEnabled": {
         "Name": "Weight Monster Rolls Downward",
@@ -23,7 +23,7 @@
       },
       "MonsterMaxStrength": {
         "Name": "Monster Maximum Strength",
-        "Hint": "Probability of hidden disadvantage on monster d20 rolls at 0% party HP. Default 0.70 gives up to ~-2.33 average shift."
+        "Hint": "Maximum continuous downward curve strength on monster d20 rolls at 0% party HP (0.70 ≈ -2.59 avg shift; 1.00 = disadvantage-equivalent -3.33 avg)."
       },
       "CurveExponent": {
         "Name": "Curve Steepness",

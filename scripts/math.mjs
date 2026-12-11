@@ -3,8 +3,7 @@
  * Kept free of Foundry globals so they can be unit-tested directly in Node.
  */
 
-const UNIFORM_D20_EV = 10.5;
-const ADVANTAGE_D20_BONUS_EV = 3.325; // E[max(d20, d20)] - E[d20] = 13.825 - 10.5
+const D20_FACES = 20;
 
 /**
  * Clamp a number to [min, max].
@@ -58,18 +57,21 @@ export function calculatePartyHealth(partyMembers) {
 }
 
 /**
- * Compute the probability `p` in [0, 1] of applying hidden advantage on a player d20 roll
- * given the party's current health ratio in [0, 1].
+ * Compute the continuous shift strength `s` in [0, 1] given the party's current health ratio.
  *
- * When `hpRatio >= activationThreshold`, returns 0 (pure uniform d20).
+ * When `hpRatio >= activationThreshold`, returns 0 (pure uniform d20, exponent k = 1).
  * As `hpRatio` drops from `activationThreshold` to 0, ramps smoothly up to `maxStrength`
  * following `(missingFraction ^ curveExponent) * maxStrength`.
+ *
+ * This strength maps to a continuous power-curve exponent `k = 1 + s` applied to EVERY d20 roll:
+ * - `s = 0` -> `k = 1.0` (uniform d20, avg 10.50)
+ * - `s = 1` -> `k = 2.0` (advantage/disadvantage-equivalent distribution, avg 13.83 / 7.18)
  *
  * @param {number} hpRatio
  * @param {{ maxStrength?: number, curveExponent?: number, activationThreshold?: number }} [options]
  * @returns {number}
  */
-export function computeShiftProbability(hpRatio, options = {}) {
+export function computeShiftStrength(hpRatio, options = {}) {
   if (!Number.isFinite(hpRatio)) return 0;
 
   const maxStrength = clamp(Number(options.maxStrength ?? 0.7), 0, 1);
@@ -85,88 +87,98 @@ export function computeShiftProbability(hpRatio, options = {}) {
   return clamp(Math.pow(missingFraction, curveExponent) * maxStrength, 0, 1);
 }
 
+/** Backwards-compatible alias for `computeShiftStrength`. */
+export const computeShiftProbability = computeShiftStrength;
+
 /**
- * Draw a d20 face using `drawFace()`, silently taking the higher ("up") or lower ("down")
- * of two draws with probability `probability`, returning full details for GM-only tracking.
+ * Apply the continuous HP-scaled power curve to a single raw d20 face (1-20).
  *
- * @param {() => number} drawFace - Function returning a single uniform d20 face (1-20)
+ * Every roll is smoothly shifted by the same continuous curve `k = 1 + strength`:
+ * - Uniform jitter within the face's 1/20 bucket turns discrete `first` into exact Uniform[0, 1).
+ * - Players ("up"):   `u' = u^(1/k)`       -> monotonically nudges every roll upward.
+ * - Monsters ("down"): `u' = 1 - (1-u)^(1/k)` -> exact mirror, nudges every roll downward.
+ *
+ * @param {number} first - Raw unweighted d20 face (1-20)
  * @param {() => number} randomUniform - Function returning a uniform float in [0, 1)
- * @param {number} probability - Hidden advantage/disadvantage probability in [0, 1]
+ * @param {number} strength - Continuous shift strength in [0, 1]
  * @param {"up" | "down"} [direction="up"] - Shift direction ("up" = players, "down" = monsters)
  * @returns {{
  *   result: number,
- *   triggered: boolean,
+ *   applied: boolean,
  *   changed: boolean,
  *   first: number,
- *   second: number | null,
  *   direction: "up" | "down",
- *   probability: number
+ *   strength: number,
+ *   exponent: number
  * }}
  */
-export function rollWeightedD20Detailed(drawFace, randomUniform, probability, direction = "up") {
-  const first = drawFace();
-  if (!(probability > 0)) {
+export function shiftD20Face(first, randomUniform, strength, direction = "up") {
+  const s = clamp(Number(strength) || 0, 0, 1);
+  if (!(s > 0)) {
     return {
       result: first,
-      triggered: false,
+      applied: false,
       changed: false,
       first,
-      second: null,
       direction,
-      probability: 0
+      strength: 0,
+      exponent: 1
     };
   }
 
-  if (randomUniform() < probability) {
-    const second = drawFace();
-    const result = direction === "down" ? Math.min(first, second) : Math.max(first, second);
-    return {
-      result,
-      triggered: true,
-      changed: result !== first,
-      first,
-      second,
-      direction,
-      probability
-    };
-  }
+  const k = 1 + s;
+  const jitter = clamp(randomUniform(), 0, 1 - Number.EPSILON);
+  const u = clamp((first - 1 + jitter) / D20_FACES, 0, 1 - Number.EPSILON);
+
+  const uShifted =
+    direction === "down"
+      ? 1 - Math.pow(1 - u, 1 / k)
+      : Math.pow(u, 1 / k);
+
+  const result = clamp(Math.floor(uShifted * D20_FACES) + 1, 1, D20_FACES);
 
   return {
-    result: first,
-    triggered: false,
-    changed: false,
+    result,
+    applied: true,
+    changed: result !== first,
     first,
-    second: null,
     direction,
-    probability
+    strength: s,
+    exponent: k
   };
 }
 
 /**
- * Draw a d20 face using `drawFace()`, silently taking the higher ("up") or lower ("down")
- * of two draws with probability `probability`.
+ * Convenience wrapper that draws a raw d20 face via `drawFace()` and applies `shiftD20Face`.
  *
- * @param {() => number} drawFace - Function returning a single uniform d20 face (1-20)
- * @param {() => number} randomUniform - Function returning a uniform float in [0, 1)
- * @param {number} probability - Hidden advantage/disadvantage probability in [0, 1]
- * @param {"up" | "down"} [direction="up"] - Shift direction ("up" = players, "down" = monsters)
- * @returns {number}
- */
-export function rollWeightedD20(drawFace, randomUniform, probability, direction = "up") {
-  return rollWeightedD20Detailed(drawFace, randomUniform, probability, direction).result;
-}
-
-/**
- * Compute the theoretical expected value of a d20 under a given shift probability and direction.
- *
- * @param {number} probability
+ * @param {() => number} drawFace
+ * @param {() => number} randomUniform
+ * @param {number} strength
  * @param {"up" | "down"} [direction="up"]
  * @returns {number}
  */
-export function expectedD20Value(probability, direction = "up") {
-  const p = clamp(Number(probability) || 0, 0, 1);
-  const sign = direction === "down" ? -1 : 1;
-  return UNIFORM_D20_EV + sign * ADVANTAGE_D20_BONUS_EV * p;
+export function rollWeightedD20(drawFace, randomUniform, strength, direction = "up") {
+  return shiftD20Face(drawFace(), randomUniform, strength, direction).result;
+}
+
+/**
+ * Compute the exact theoretical expected value of a d20 under a continuous power-curve strength.
+ *
+ * For `k = 1 + strength`:
+ * - Upward:   `20 - sum_{f=1..19} (f/20)^k`
+ * - Downward: `1 + sum_{f=1..19} (f/20)^k`
+ *
+ * @param {number} strength
+ * @param {"up" | "down"} [direction="up"]
+ * @returns {number}
+ */
+export function expectedD20Value(strength, direction = "up") {
+  const k = 1 + clamp(Number(strength) || 0, 0, 1);
+  let cdfSum = 0;
+  for (let f = 1; f < D20_FACES; f++) {
+    cdfSum += Math.pow(f / D20_FACES, k);
+  }
+  return direction === "down" ? 1 + cdfSum : D20_FACES - cdfSum;
 }
 
 /**
